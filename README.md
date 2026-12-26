@@ -1,25 +1,90 @@
-# STRIX-1 — AI camera operator for a Raspberry Pi 5 drone
+# STRIX-1
 
-STRIX-1 turns a **Raspberry Pi 5** on a 250 mm FPV quadcopter (SpeedyFPV ZMR250) into an AI camera
-operator. A **local Qwen vision model** looks at the camera image and **identifies** what it sees,
-reacts to **YOLO** detections, reads the **MPU6050** (motion) and **DHT11** (temperature/humidity),
-**aims the camera with a servo**, **estimates distances**, **remembers objects it can no longer see —
-even a ball hidden under a shuffled cup —** and **suggests how to move**. Everything is on one screen in
-any browser on the same Wi-Fi; no VNC or monitor needed.
+**A drone camera that understands what it sees, and remembers what it can't see anymore.**
 
-> **Several drones?** Run the self-hosted Rust hub on a laptop: [docs/HUB.md](docs/HUB.md).
->
-> **No drones yet?** Simulate a whole fleet with PX4 + Gazebo: [docs/SIMULATION.md](docs/SIMULATION.md).
-> New hardware ideas: [docs/SENSORS.md](docs/SENSORS.md). Your own detection classes: [docs/CUSTOM_MODEL.md](docs/CUSTOM_MODEL.md).
+STRIX-1 is an AI co-pilot that runs on a Raspberry Pi 5 carried by a small drone. It spots objects, aims its
+own camera, and answers questions like *"where is the ball?"* in plain English. The AI runs on the Pi
+itself, with no cloud. You use it from a web browser on the same Wi-Fi.
 
-![console](docs/img/dashboard.png)
+## Watch the video
 
-> **Safety scope.** The AI controls **only the one-axis camera tilt servo**, only for a task the
-> operator gave it, within safe limits and a slew rate. EMERGENCY STOP (Space) turns it off and keeps
-> it off until the operator turns it back on. STRIX-1 never sends motor, flight-controller or
-> navigation commands. Movement advice is for the human pilot.
+[![The STRIX-1 drone hovering indoors. Click to watch the video on YouTube](https://i.ytimg.com/vi/W0sJGwK9Wwg/maxresdefault.jpg)](https://www.youtube.com/watch?v=W0sJGwK9Wwg)
+
+**[▶ Watch on YouTube](https://www.youtube.com/watch?v=W0sJGwK9Wwg)**
+
+## See it in action
+
+![The ball goes under a cup, the cups are shuffled, and STRIX-1 still knows where it is](docs/img/shell-game.gif)
+
+*Demo mode, using a simulated camera and sensors. The ball goes under a cup, the cups are shuffled, and
+STRIX-1 still knows which cup it is under. The language model was not installed for this recording, so the
+built-in rule-based fallback wrote the replies.*
+
+**[Try it without a drone](#try-it-on-your-laptop)** · **[Build it](#build-it-on-a-raspberry-pi-5)** · **[How it works](#how-it-works)** · **[All docs](#documentation)**
+
+## What it can do
+
+- **See:** finds objects in the live video and estimates how far away they are.
+- **Remember:** keeps track of things that leave the picture or get hidden under a cup.
+- **Aim:** tilts its own camera to find, follow or look back at something.
+- **Talk:** ask questions or give camera commands in normal sentences.
+- **Advise:** tells the pilot which way to turn and how far to move.
+- **Record:** saves the video and all sensor data together.
+
+> **The AI never flies the drone.** It only tilts the camera, and only within safe limits. A human pilot does
+> all the flying. EMERGENCY STOP (or the Space key) turns the camera motor off until you turn it back on.
+
+## Try it on your laptop
+
+You don't need a drone or any hardware. You need Git, Python 3 and [Node.js](https://nodejs.org) 20.19 or newer.
+On Windows, use WSL.
+
+```bash
+git clone https://github.com/Nesi56/STRIX-1.git && cd STRIX-1
+cd frontend && npm ci && npm run build && cd ..
+scripts/run_mock.sh
+```
+
+1. Open <http://localhost:8000> and sign in with the access token printed in the terminal.
+2. Watch the ball go under a cup and the cups get shuffled.
+3. Type **"where is the ball?"** in the chat.
+4. Switch the demo to **Outdoor** and try **"Find the person and keep them centered"**.
+
+## A look at the screen
+
+![The STRIX-1 console, with a ball hidden under a cup](docs/img/shell-game.png)
+
+| Where | What you see |
+|---|---|
+| **Left** | Health of each part, camera tilt controls, and the list of remembered objects |
+| **Middle** | Live video. White boxes are objects it sees now; the dashed box is the hidden ball |
+| **Right** | A 3D view of what it remembers, with the chat below |
+
+**Have several drones?** The optional hub shows them all on one page ([guide](docs/HUB.md)):
+
+![Two simulated drones side by side in the hub](docs/img/hub-fleet.png)
 
 ## How it works
+
+```mermaid
+flowchart LR
+    C[Camera] --> Y[YOLO<br/>finds objects]
+    S[Motion sensor] --> M[Memory<br/>where things are]
+    Y --> M
+    M --> Q[Qwen<br/>understands you and plans]
+    T[Temperature sensor] --> Q
+    U[You, in a browser] <--> Q
+    Q --> V[Servo<br/>tilts the camera]
+```
+
+1. **YOLO**, a fast object detector, finds things in the camera image.
+2. **The memory** combines each one with the drone's tilt and turn to work out where it is. If a ball
+   disappears under a cup, the memory moves the ball along with that cup.
+3. **Qwen**, a small AI language model, turns your request into simple camera moves and explains the result.
+   If Qwen isn't running, simple built-in rules take over.
+
+<details>
+<summary><b>Detailed system diagram</b></summary>
 
 ```
                  ┌──────────────── Raspberry Pi 5 ────────────────────────────────────────┐
@@ -35,6 +100,11 @@ any browser on the same Wi-Fi; no VNC or monitor needed.
                                                 │ Wi-Fi
                                    Browser console (laptop / phone)
 ```
+
+</details>
+
+<details>
+<summary><b>Every feature in detail</b></summary>
 
 | Feature | Details |
 |---|---|
@@ -53,78 +123,59 @@ any browser on the same Wi-Fi; no VNC or monitor needed.
 | **Runs cool** | 720p camera stream, light detector, small Qwen model by default. YOLO slows down while Qwen thinks or the CPU passes 75 °C, and automatic comments skip the camera image. |
 | **Demo mode** | `STRIX_MOCK=true` gives a synthetic camera (a **shell game** with three cups and a ball, or an outdoor scene), IMU and DHT with ground-truth detections, all labeled **SYNTHETIC**. A missing real device shows *disconnected*, never fake data. |
 
-## Quick start (no hardware, any laptop)
+</details>
 
-```bash
-git clone https://github.com/Nesi56/STRIX-1.git && cd STRIX-1
-cd frontend && npm ci && npm run build && cd ..        # Node ≥ 20.19
-scripts/run_mock.sh                                     # prints the access token
-```
+## Build it on a Raspberry Pi 5
 
-Open <http://localhost:8000> and sign in with the token. Watch the shell game: the ball goes under a cup and
-the cups are shuffled. Ask Qwen *"look up 45 degrees"* to look away, then *"where is the ball?"*. For the person-tracking demo, switch the DEMO SCENE to **Outdoor** and ask
-*"Find the person and keep them centered"*.
+### Parts
 
-## On the Raspberry Pi 5
+| Part | Job |
+|---|---|
+| Raspberry Pi 5 | Runs everything |
+| Camera Module 3 Wide | Video |
+| SG90 servo | Tilts the camera |
+| MPU6050 | Senses tilt and turning |
+| DHT11 | Temperature and humidity |
+| 52Pi PD power board | Powers the servo with 5 V |
+| 250 mm quadcopter (SpeedyFPV ZMR250) | Carries it all |
 
-Full guide: **[docs/SETUP_PI.md](docs/SETUP_PI.md)** · wiring: **[docs/HARDWARE.md](docs/HARDWARE.md)**.
+### Wiring
+
+![Wiring diagram: MPU6050, DHT11, SG90 servo and camera connected to the Raspberry Pi 5](docs/img/wiring.png)
+
+**Never power the servo from a GPIO pin.** Use a regulated 5 V supply that shares ground with the Pi, and check
+the 52Pi board's 5 V rating first. More detail: [docs/HARDWARE.md](docs/HARDWARE.md).
+
+### Install
+
+Run these on the Pi. The second step reboots it.
 
 ```bash
 git clone https://github.com/Nesi56/STRIX-1.git ~/STRIX-1 && cd ~/STRIX-1
-scripts/install_pi.sh                                    # packages, venv, .env + token, dashboard build
+scripts/install_pi.sh                 # software, access token, web page
 scripts/install_pi.sh --skip-apt --skip-frontend --configure-boot --groups && sudo reboot
-scripts/setup_ai.sh                                      # YOLO + Qwen vision model, once; Qwen then starts by itself
-scripts/verify_all.sh                                    # IMU, DHT11, camera, power checks
-scripts/install_pi.sh --skip-apt --skip-frontend --systemd   # autostart
 ```
 
-Then browse to **`http://<hostname>.local:8000`** from your laptop. Everything also works over SSH;
-see SETUP_PI.md.
-
-## Wiring summary (BCM numbering in code)
-
-| Device | Signal | Pi physical pin | BCM |
-|---|---|---|---|
-| MPU6050 | VIN (3.3 V) / GND / SDA / SCL | 1 / 6 / 3 / 5 | — / — / GPIO2 / GPIO3 |
-| DHT11 | VCC (3.3 V) / DATA / GND | 17 / 7 / 9 | — / GPIO4 / — |
-| SG90 | Signal | 12 | GPIO18 |
-| SG90 | +5 V / GND | **external regulated 5 V** / common ground | — |
-| Camera Module 3 Wide | CSI ribbon | CAM/DISP connector | — |
-
-Never power the servo from a GPIO pin. Check the 52Pi PD board's 5 V rating before powering the servo from it.
-
-## Project structure
-
-```
-backend/app/services/  agent_service (Qwen agent) · ai_context (grounding, suggestions, prompts) · ai_qwen_service
-                       memory_service (object memory: seen / remembered / hidden, containment)
-                       detector_service + detector (YOLO/YOLOX/HOG, distance) · camera_service · imu_service
-                       dht_service · servo_service · telemetry_service · recording_service · system_monitor
-                       mapping_service (localization status, experimental VO) · container
-backend/app/api/       api.py (REST) · websocket.py · auth.py · network_guard.py
-backend/tests/         pytest suite (demo mode, simulated llama-server)
-frontend/src/          console UI: components/console/* (TopBar, StatusCorner, ManualControls, PromptsPanel,
-                       VideoFeed (+ servo buttons), DronePanel, MemoryPanel, ChatPanel (Qwen + YOLO, Recordings tab)),
-                       components/memory/WorldScene (live 3D memory), React Three Fiber, Recharts
-scripts/               install, run, verification, detector model, llama.cpp/Qwen helpers
-config/ docs/          systemd units, boot overlay block · setup, hardware, AI, API, judge guide
-```
-
-## Testing
+After the reboot:
 
 ```bash
-scripts/run_tests.sh      # backend pytest + frontend typecheck, vitest, production build
+cd ~/STRIX-1
+scripts/setup_ai.sh                   # download the AI models (once)
+scripts/verify_all.sh                 # check the sensors, camera and power
+scripts/install_pi.sh --skip-apt --skip-frontend --systemd   # start automatically
 ```
 
-The tests cover:
-- agent planning, validation, servo skills, tracking, emergency stop and the offline fallback (simulated llama-server)
-- object memory: hide/carry/reveal, out of view vs. occluded, re-identification, the synthetic shell game at 2–4 detector FPS, `goto`
-- YOLOv8/YOLOX decoding, NMS, distance geometry and prompts
-- sensor parsing, orientation filter, calibration and servo limits
-- auth, WebSocket and REST validation
-- recording/export, the MJPEG parser and clock sync
+Then open `http://<hostname>.local:8000` on your laptop. Step-by-step guide: [docs/SETUP_PI.md](docs/SETUP_PI.md).
+Something not working? See [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
-## Verified vs. unverified
+## Project status
+
+The drone flies ([video](https://www.youtube.com/watch?v=W0sJGwK9Wwg)), and the full app works in demo mode with automated tests.
+**The app still needs to be validated on the real hardware**,
+including the sensors, the servo, AI speed on the Pi, and the memory with real cups.
+
+<details>
+<summary><b>What is verified and what isn't</b></summary>
 
 Built and tested without the physical drone (x86-64 Linux, demo mode, headless browser). Verified:
 - the full console
@@ -143,11 +194,62 @@ Built and tested without the physical drone (x86-64 Linux, demo mode, headless b
 - the object memory with real cups, a real ball and real YOLO on the Pi (verified here only with the synthetic shell game)
 - the 52Pi board's servo power capacity
 
+</details>
+
+## For developers
+
+```bash
+scripts/run_tests.sh      # backend pytest + frontend typecheck, vitest, production build
+```
+
+<details>
+<summary><b>What the tests cover</b></summary>
+
+The tests cover:
+- agent planning, validation, servo skills, tracking, emergency stop and the offline fallback (simulated llama-server)
+- object memory: hide/carry/reveal, out of view vs. occluded, re-identification, the synthetic shell game at 2–4 detector FPS, `goto`
+- YOLOv8/YOLOX decoding, NMS, distance geometry and prompts
+- sensor parsing, orientation filter, calibration and servo limits
+- auth, WebSocket and REST validation
+- recording/export, the MJPEG parser and clock sync
+
+</details>
+
+<details>
+<summary><b>Project structure</b></summary>
+
+```
+backend/app/services/  agent_service (Qwen agent) · ai_context (grounding, suggestions, prompts) · ai_qwen_service
+                       memory_service (object memory: seen / remembered / hidden, containment)
+                       detector_service + detector (YOLO/YOLOX/HOG, distance) · camera_service · imu_service
+                       dht_service · servo_service · telemetry_service · recording_service · system_monitor
+                       mapping_service (localization status, experimental VO) · container
+backend/app/api/       api.py (REST) · websocket.py · auth.py · network_guard.py
+backend/tests/         pytest suite (demo mode, simulated llama-server)
+frontend/src/          console UI: components/console/* (TopBar, StatusCorner, ManualControls, PromptsPanel,
+                       VideoFeed (+ servo buttons), DronePanel, MemoryPanel, ChatPanel (Qwen + YOLO, Recordings tab)),
+                       components/memory/WorldScene (live 3D memory), React Three Fiber, Recharts
+scripts/               install, run, verification, detector model, llama.cpp/Qwen helpers
+config/ docs/          systemd units, boot overlay block · setup, hardware, AI, API, judge guide
+```
+
+</details>
+
 ## Documentation
 
-[HUB (multi-drone)](docs/HUB.md) · [SIMULATION](docs/SIMULATION.md) · [CUSTOM_MODEL](docs/CUSTOM_MODEL.md) · [SENSORS](docs/SENSORS.md) · [DEVPOST](docs/DEVPOST.md) · [SETUP_PI](docs/SETUP_PI.md) · [HARDWARE](docs/HARDWARE.md) · [AI](docs/AI.md) ·
-[STREAMING](docs/STREAMING.md) · [API](docs/API.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) ·
-[TROUBLESHOOTING](docs/TROUBLESHOOTING.md) · [HARDWARE_VERIFICATION](docs/HARDWARE_VERIFICATION.md)
+| I want to… | Read |
+|---|---|
+| Set up the Raspberry Pi | [SETUP_PI](docs/SETUP_PI.md) |
+| Wire the parts | [HARDWARE](docs/HARDWARE.md) |
+| Check my build | [HARDWARE_VERIFICATION](docs/HARDWARE_VERIFICATION.md) |
+| Fix a problem | [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) |
+| Understand the AI and memory | [AI](docs/AI.md) |
+| Detect my own objects | [CUSTOM_MODEL](docs/CUSTOM_MODEL.md) |
+| Run several drones | [HUB](docs/HUB.md) |
+| Simulate drones with PX4 + Gazebo | [SIMULATION](docs/SIMULATION.md) |
+| Add more sensors | [SENSORS](docs/SENSORS.md) |
+| Dig into the code | [ARCHITECTURE](docs/ARCHITECTURE.md) · [API](docs/API.md) · [STREAMING](docs/STREAMING.md) |
+| Read the project story | [DEVPOST](docs/DEVPOST.md) |
 
 ## License
 
